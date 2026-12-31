@@ -39,6 +39,7 @@ const config = {
     aiRequestTimeoutMs: Number(process.env.GEMINI_REQUEST_TIMEOUT_MS || 15000),
     urlImportTimeoutMs: Number(process.env.URL_IMPORT_TIMEOUT_MS || 20000),
     applicationEncryptionKey: process.env.APPLICATION_ENCRYPTION_KEY,
+    adminToken: process.env.ADMIN_TOKEN,
     logFile: path.resolve(__dirname, process.env.LOG_FILE || "../.local/logs/backend.log"),
 };
 
@@ -47,6 +48,9 @@ if (!config.applicationEncryptionKey && isProduction) {
 }
 if (!config.applicationEncryptionKey) {
     console.warn("APPLICATION_ENCRYPTION_KEY is not set; using a development-only key.");
+}
+if (!config.adminToken) {
+    console.warn("ADMIN_TOKEN is not set; admin and knowledge-base write endpoints are disabled.");
 }
 
 const encryptionKey = crypto.scryptSync(
@@ -65,7 +69,7 @@ app.use(
             return callback(new Error("Origin is not allowed by CORS."));
         },
         methods: ["GET", "POST", "PUT"],
-        allowedHeaders: ["Content-Type"],
+        allowedHeaders: ["Content-Type", "X-Admin-Token"],
     })
 );
 app.use(bodyParser.json({ limit: "20mb" }));
@@ -100,6 +104,35 @@ app.use((req, res, next) => {
     });
     return next();
 });
+
+function requireAdmin(req, res, next) {
+    if (!config.adminToken) {
+        return res.status(503).json({ success: false, message: "ADMIN_TOKEN 尚未在後端 .env 設定，管理功能暫停使用。" });
+    }
+    const provided = Buffer.from(String(req.get("X-Admin-Token") || ""));
+    const expected = Buffer.from(config.adminToken);
+    if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+        return res.status(401).json({ success: false, message: "管理員驗證失敗。" });
+    }
+    return next();
+}
+
+// Simple in-memory limiter for the public application form.
+const applyAttempts = new Map();
+const APPLY_WINDOW_MS = 10 * 60 * 1000;
+const APPLY_MAX_PER_WINDOW = 5;
+
+function limitApplications(req, res, next) {
+    const key = req.ip || "unknown";
+    const now = Date.now();
+    const recent = (applyAttempts.get(key) || []).filter((time) => now - time < APPLY_WINDOW_MS);
+    if (recent.length >= APPLY_MAX_PER_WINDOW) {
+        return res.status(429).json({ success: false, message: "送出太頻繁，請稍後再試。" });
+    }
+    recent.push(now);
+    applyAttempts.set(key, recent);
+    return next();
+}
 
 let chromaCollection = null;
 let aiClient = null;
@@ -518,7 +551,7 @@ app.get("/api/health", async (_req, res) => {
     });
 });
 
-app.post("/api/apply", async (req, res, next) => {
+app.post("/api/apply", limitApplications, async (req, res, next) => {
     try {
         const fullName = requireNonEmptyString(req.body.fullName, "fullName");
         const studentId = requireNonEmptyString(req.body.studentId, "studentId");
@@ -544,6 +577,10 @@ app.post("/api/apply", async (req, res, next) => {
     }
 });
 
+app.post("/api/admin/verify", requireAdmin, (_req, res) => {
+    res.json({ success: true });
+});
+
 app.get("/api/admin/knowledge-base", async (_req, res, next) => {
     try {
         res.json(await readKnowledgeBase());
@@ -552,7 +589,7 @@ app.get("/api/admin/knowledge-base", async (_req, res, next) => {
     }
 });
 
-app.put("/api/admin/knowledge-base", async (req, res, next) => {
+app.put("/api/admin/knowledge-base", requireAdmin, async (req, res, next) => {
     try {
         const entries = normaliseKnowledgeBase(req.body?.entries);
         await writeKnowledgeBase(entries);
@@ -571,7 +608,7 @@ app.put("/api/admin/knowledge-base", async (req, res, next) => {
     }
 });
 
-app.post("/api/rag/ingest", async (req, res, next) => {
+app.post("/api/rag/ingest", requireAdmin, async (req, res, next) => {
     try {
         const { chunks, metadatas = [], docIdPrefix = "document" } = req.body;
         if (!Array.isArray(chunks) || chunks.length === 0) throw new Error("chunks must contain at least one item.");
@@ -593,7 +630,7 @@ app.post("/api/rag/ingest", async (req, res, next) => {
     }
 });
 
-app.post("/api/rag/replace", async (req, res, next) => {
+app.post("/api/rag/replace", requireAdmin, async (req, res, next) => {
     try {
         const { chunks, metadatas = [], docIdPrefix = "club_kb" } = req.body;
         res.json({ success: true, ...await replaceRagSource(chunks, metadatas, docIdPrefix) });
@@ -634,7 +671,7 @@ app.post("/api/rag/answer", async (req, res, next) => {
     }
 });
 
-app.post("/api/rag/import/file", async (req, res, next) => {
+app.post("/api/rag/import/file", requireAdmin, async (req, res, next) => {
     try {
         const data = requireNonEmptyString(req.body.data, "data");
         const mimeType = requireNonEmptyString(req.body.mimeType, "mimeType");
@@ -645,7 +682,7 @@ app.post("/api/rag/import/file", async (req, res, next) => {
     }
 });
 
-app.post("/api/rag/import/url", async (req, res, next) => {
+app.post("/api/rag/import/url", requireAdmin, async (req, res, next) => {
     try {
         res.json(await importWebUrl(req.body?.url));
     } catch (error) {
@@ -653,7 +690,7 @@ app.post("/api/rag/import/url", async (req, res, next) => {
     }
 });
 
-app.post("/api/rag/summarize", async (req, res, next) => {
+app.post("/api/rag/summarize", requireAdmin, async (req, res, next) => {
     try {
         res.json(await summariseMarkdown(req.body.markdown));
     } catch (error) {

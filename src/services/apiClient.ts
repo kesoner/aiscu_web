@@ -12,6 +12,13 @@ function configuredApiBaseUrl() {
   return (buildTimeUrl || runtimeUrl || "").replace(/\/$/, "");
 }
 
+// Kept in memory only, so it is cleared when the page is closed or reloaded.
+let adminToken: string | null = null;
+
+export function setAdminToken(token: string | null) {
+  adminToken = token;
+}
+
 export function apiUrl(path: string) {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   return `${configuredApiBaseUrl()}${normalizedPath}`;
@@ -22,6 +29,7 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(adminToken ? { "X-Admin-Token": adminToken } : {}),
       ...(init.headers || {}),
     },
   });

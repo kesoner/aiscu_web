@@ -31,3 +31,7 @@ export function saveKnowledgeBase(entries: KnowledgeBaseEntry[]) {
     body: JSON.stringify({ entries }),
   });
 }
+
+export function verifyAdminToken() {
+  return apiJson<{ success: boolean }>("/api/admin/verify", { method: "POST" });
+}
