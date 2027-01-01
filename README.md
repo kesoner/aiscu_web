@@ -44,12 +44,16 @@ npm install
 
 ### 3. 環境變數設定 (Configuration)
 
-在專案根目錄建立 `.env.local` 檔案，並填入您的 API Key：
+複製 `backend/.env.example` 為 `backend/.env`，至少填入：
 
 ```env
-# .env.local
-VITE_API_KEY=your_google_gemini_api_key_here
+# backend/.env（不要提交到 Git）
+GEMINI_API_KEY=your_google_gemini_api_key_here
+APPLICATION_ENCRYPTION_KEY=一串長的隨機字元
+ADMIN_TOKEN=後台登入密碼，請用長的隨機字元
 ```
+
+Gemini 金鑰只放在後端，前端不會拿到。沒有設定 `ADMIN_TOKEN` 時，後台的知識庫編輯與匯入功能會停用。
 
 ### 4. 啟動向量資料庫 (Start Vector DB)
 
@@ -153,7 +157,8 @@ aiscu_web/
 
 ## 📝 注意事項
 
--   **API Key 安全**: `VITE_API_KEY` 暴露在前端程式碼中僅適用於 Demo 或內部使用。生產環境建議將 Gemini API 呼叫移至後端 `server.js` 透過 Proxy 處理，以保護 Key 不外洩。
+-   **API Key 安全**: Gemini 金鑰只存在 `backend/.env`，由 `backend/server.js` 代為呼叫，不會出現在前端程式碼中。
+-   **後台驗證**: ClubTerminal 後台登入時會把密碼送到後端比對 `ADMIN_TOKEN`，知識庫寫入、匯入與摘要 API 都需要這個驗證。
 -   **ChromaDB 資料持久化**: 目前 Docker 指令未掛載 Volume，重啟 Container 後向量資料會遺失。若需持久化請加入 `-v ./chroma-data:/chroma/chroma`。
 
 ---

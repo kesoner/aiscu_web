@@ -29,7 +29,8 @@ import {
 } from 'lucide-react';
 import { runAgenticRag, processImportedFile, processWebUrl, checkBackendHealth } from '../services/geminiService';
 import { replaceKnowledgeBaseIndex, retrieveFromChroma } from '../services/chromaService';
-import { KnowledgeBaseEntry, loadKnowledgeBase, saveKnowledgeBase } from '../services/knowledgeBaseService';
+import { KnowledgeBaseEntry, loadKnowledgeBase, saveKnowledgeBase, verifyAdminToken } from '../services/knowledgeBaseService';
+import { setAdminToken } from '../services/apiClient';
 import { simpleChunker } from '../services/ragEngine';
 import { DocumentChunk } from '../types/rag';
 import ascLogo from '../assets/asc_logo.png'; // Import Logo
@@ -255,15 +256,24 @@ export default function ClubTerminal() {
         }
     };
 
-    const handleLogin = (e: React.FormEvent) => {
+    const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (adminPassword === 'admin') {
+        setAdminToken(adminPassword);
+        try {
+            await verifyAdminToken();
             setIsAdminLoggedIn(true);
             setLoginError('');
+            setAdminPassword('');
             setJsonContent(JSON.stringify(knowledgeBase, null, 2));
-        } else {
-            setLoginError('ACCESS DENIED: Invalid Credentials');
+        } catch (error) {
+            setAdminToken(null);
+            setLoginError(error instanceof Error ? `ACCESS DENIED: ${error.message}` : 'ACCESS DENIED: Invalid Credentials');
         }
+    };
+
+    const handleLogout = () => {
+        setAdminToken(null);
+        setIsAdminLoggedIn(false);
     };
 
     const persistKnowledgeBase = async (entries: KnowledgeBaseEntry[], successMessage: string) => {
@@ -894,7 +904,7 @@ export default function ClubTerminal() {
                                                 <span className="text-[9px] font-bold hidden sm:inline">重新更新索引</span>
                                             </button>
                                             <button
-                                                onClick={() => setIsAdminLoggedIn(false)}
+                                                onClick={handleLogout}
                                                 className="p-1.5 border border-slate-700 hover:border-red-500 text-slate-500 hover:text-red-500 transition-colors"
                                                 title="Logout"
                                             >
